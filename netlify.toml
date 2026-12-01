@@ -1,10 +1,11 @@
 [build]
-command = "pnpm install && pip install -r requirements.txt && make publish"
+command = "make install publish"
 publish = "docs/.vitepress/dist"
 
 [build.environment]
 NODE_VERSION = "22"
 PYTHON_VERSION = "3.13"
+POETRY_VIRTUALENVS_CREATE = "false"
 
 # Proxy Plausible event endpoint through our own domain to avoid adblockers.
 # https://plausible.io/docs/proxy/guides/netlify

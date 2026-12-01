@@ -1,4 +1,4 @@
-.PHONY: help run build preview publish transform aggregate aggregate-repo aggregate-update-repo aggregate-repo-single aggregate-update-repo-single test-aggregate-local clean clean-projects clean-aggregated-git test test-unit test-integration check spelling linkcheck woke glossary glossary-check docs-check docs-check-strict format check-system-deps
+.PHONY: help run build preview publish transform aggregate aggregate-repo aggregate-update-repo aggregate-repo-single aggregate-update-repo-single test-aggregate-local clean clean-projects clean-aggregated-git test test-unit test-integration check spelling linkcheck woke glossary glossary-check docs-check docs-check-strict format check-system-deps check-python-deps check-npm-deps
 
 help:
 	@echo "Garden Linux Documentation Hub - Available targets:"
@@ -38,15 +38,25 @@ help:
 	@echo "    clean                  - Clean aggregated docs and build artifacts"
 	@echo ""
 
-check-system-deps:
-	@if ! command -v pnpm >/dev/null 2>&1; then @echo "pnpm not found! Please install using your package manager."; exit 1; fi
-	@if ! command -v python3 --version >/dev/null 2>&1; then @echo "python3 not installed! Please install using your package manager."; exit 1; fi
-	@if ! command -v git --version >/dev/null 2>&1; then @echo "git not installed! Please install using you package manager."; exit 1; fi
+check-python-deps:
+	if ! command -v python3 >/dev/null 2>&1; then echo "python3 not installed! Please install using your package manager."; exit 1; fi
+	if ! command -v git >/dev/null 2>&1; then echo "git not installed! Please install using your package manager."; exit 1; fi
 
-install: check-system-deps
-	@echo "Installing dependencies..."
+check-npm-deps:
+	if ! command -v pnpm >/dev/null 2>&1; then echo "pnpm not found! Please install using your package manager."; exit 1; fi
+
+check-system-deps: check-python-deps check-npm-deps
+
+install-python: check-python-deps
+	@echo "Installing python dependencies..."
+	pip install "poetry>=2"
+	poetry --no-root install
+
+install-npm: check-npm-deps
+	@echo "Installing npm dependencies..."
 	pnpm install
-	pip install -r requirements.txt
+
+install: install-python install-npm
 
 # Documentation Aggregation
 aggregate-local:
@@ -128,11 +138,11 @@ format:
 test: test-unit test-integration
 	@echo "All tests passed!"
 
-test-unit:
+test-unit: install-python
 	@echo "Running unit tests..."
 	python3 -m pytest tests/unit/ -v
 
-test-integration:
+test-integration: install-python
 	@echo "Running integration tests..."
 	python3 -m pytest tests/integration/ -v
 

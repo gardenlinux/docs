@@ -23,7 +23,9 @@ on:
 jobs:
   pytest:
     name: pytest (unit + integration)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
+    env:
+      POETRY_VIRTUALENVS_CREATE: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -34,7 +36,7 @@ jobs:
 
       - name: Install Python dependencies
         run: |
-          pip install -r requirements.txt
+          make install-python
 
       - name: Run tests
         run: make test

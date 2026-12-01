@@ -37,9 +37,11 @@ jobs:
   aggregate:
     # Public fork checks need no private credentials; enterprise checks are trusted-only.
     if: github.event_name != 'pull_request_target' && (!inputs.enterprise-host || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     permissions:
       contents: read
+    env:
+      POETRY_VIRTUALENVS_CREATE: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,7 +55,7 @@ jobs:
 
       - name: Install Python dependencies
         run: |
-          pip install -r requirements.txt
+          make install-python
 
       - name: Verify aggregation authentication
         env:
@@ -98,7 +100,7 @@ jobs:
 
   linkcheck:
     needs: aggregate
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -123,7 +125,7 @@ jobs:
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # unreleased
         with:
           lycheeVersion: v0.24.2
-          args: --cache --max-cache-age 1d docs/**/*.md --config lychee.toml --root-dir "$(pwd)/docs/"
+          args: --cache --max-cache-age 1d docs/**/*.md --config lychee.toml --root-dir "$(pwd)/docs/" --max-retries 10 --retry-wait-time 10
 
       - name: Save lychee cache
         if: always()
@@ -134,7 +136,9 @@ jobs:
 
   spelling:
     needs: aggregate
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
+    env:
+      POETRY_VIRTUALENVS_CREATE: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -161,15 +165,14 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pnpm install
-          pip install -r requirements.txt
+          make install
 
       - name: Run spelling check
         run: make spelling
 
   woke:
     needs: aggregate
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -191,7 +194,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pnpm install
+          make install-npm
           go install github.com/get-woke/woke@latest
 
       - name: Run inclusive language check
@@ -201,7 +204,9 @@ jobs:
 
   documentation-quality:
     needs: aggregate
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
+    env:
+      POETRY_VIRTUALENVS_CREATE: "false"
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -219,7 +224,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install PyYAML
-        run: pip install pyyaml
+        run: make install-python
 
       - name: Run Garden Linux Docs Quality
         run: python3 src/gldq.py docs/ --strict

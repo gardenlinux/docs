@@ -31,7 +31,7 @@ on:
 
 jobs:
   create-pr:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - name: Generate GitHub App token
         id: app-token
