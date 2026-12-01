@@ -20,6 +20,9 @@ on:
       - '.github/workflows/tests.yml'
       - '.github/workflows/tests-skip.yml'
 
+permissions:
+  contents: read
+
 jobs:
   pytest:
     name: pytest (unit + integration)
