@@ -10,8 +10,8 @@ readme = "README.md"
 requires-python = ">=3.13,<3.14.1"
 dependencies = [
     "pyyaml (>=6.0.4,<7.0.0)",
-    "glrd @ git+https://github.com/gardenlinux/glrd.git@v5.2.0",
-    "gardenlinux @ git+https://github.com/gardenlinux/python-gardenlinux-lib.git@1.0.6",
+    "glrd @ git+https://github.com/gardenlinux/glrd.git@v5.2.1",
+    "gardenlinux @ git+https://github.com/gardenlinux/python-gardenlinux-lib.git@1.0.8",
     "sphinx (>=9.2.0,<10.0.0)",
     "sphinx-markdown-builder (>=0.6.11,<0.7.0)",
     "sphinx-rtd-theme (>=3.1.0,<4.0.0)",
