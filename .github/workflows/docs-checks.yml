@@ -40,6 +40,8 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+    env:
+      POETRY_VIRTUALENVS_CREATE: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,7 +55,7 @@ jobs:
 
       - name: Install Python dependencies
         run: |
-          pip install -r requirements.txt
+          make install-python
 
       - name: Verify aggregation authentication
         env:
@@ -135,6 +137,8 @@ jobs:
   spelling:
     needs: aggregate
     runs-on: ubuntu-24.04
+    env:
+      POETRY_VIRTUALENVS_CREATE: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -161,8 +165,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pnpm install
-          pip install -r requirements.txt
+          make install
 
       - name: Run spelling check
         run: make spelling
@@ -191,7 +194,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pnpm install
+          make install-npm
           go install github.com/get-woke/woke@latest
 
       - name: Run inclusive language check
@@ -202,6 +205,8 @@ jobs:
   documentation-quality:
     needs: aggregate
     runs-on: ubuntu-24.04
+    env:
+      POETRY_VIRTUALENVS_CREATE: "false"
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -219,7 +224,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install PyYAML
-        run: pip install pyyaml
+        run: make install-python
 
       - name: Run Garden Linux Docs Quality
         run: python3 src/gldq.py docs/ --strict
