@@ -1,5 +1,8 @@
 name: Create/Update Docs PR
 
+permissions:
+  contents: read
+
 on:
   repository_dispatch:
     types: [docs-pr]
