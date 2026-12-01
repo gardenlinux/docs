@@ -37,7 +37,7 @@ permissions:
 jobs:
   detect-changes:
     name: Detect docs path changes
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: read
@@ -110,7 +110,7 @@ jobs:
     name: Docs checks gate
     needs: [detect-changes, docs-checks]
     if: always() && (github.event_name != 'pull_request' || github.event.action != 'closed')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - name: Evaluate docs checks result
         run: |
@@ -130,7 +130,7 @@ jobs:
   notify-docs:
     name: Notify docs
     needs: [detect-changes, docs-checks]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     # Only notify for PR events and only when the PR actually touched docs.
     # Run after checks pass for open PRs, OR immediately for merged PRs.
     if: |

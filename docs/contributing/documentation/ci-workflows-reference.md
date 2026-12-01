@@ -217,7 +217,7 @@ The `docs-checks-gate` job is a dedicated status-check gate that always produces
 docs-checks-gate:
   needs: [detect-changes, docs-checks]
   if: always() && (github.event_name != 'pull_request' || github.event.action != 'closed')
-  runs-on: ubuntu-24.04
+  runs-on: ubuntu-latest
   steps:
     - name: Evaluate docs checks result
       run: |
@@ -311,10 +311,10 @@ the PR's documentation against the rest of the published site.
 
 | Job         | Depends on  | Runner         | Purpose                                                                  |
 | ----------- | ----------- | -------------- | ------------------------------------------------------------------------ |
-| `aggregate` | —           | `ubuntu-24.04` | Runs `aggregate.py` with override arguments; uploads `docs/` as artifact |
-| `linkcheck` | `aggregate` | `ubuntu-24.04` | Runs lychee link checker on the aggregated `docs/**/*.md`                |
-| `spelling`  | `aggregate` | `ubuntu-24.04` | Runs `make spelling` (codespell)                                         |
-| `woke`      | `aggregate` | `ubuntu-24.04` | Runs `make woke` (inclusive-language checker)                            |
+| `aggregate` | —           | `ubuntu-latest` | Runs `aggregate.py` with override arguments; uploads `docs/` as artifact |
+| `linkcheck` | `aggregate` | `ubuntu-latest` | Runs lychee link checker on the aggregated `docs/**/*.md`                |
+| `spelling`  | `aggregate` | `ubuntu-latest` | Runs `make spelling` (codespell)                                         |
+| `woke`      | `aggregate` | `ubuntu-latest` | Runs `make woke` (inclusive-language checker)                            |
 
 ### Artifacts
 
@@ -422,7 +422,7 @@ The `client_payload` (or `inputs` for manual dispatch) must contain:
 
 | Job         | Runner         | Purpose                                                                                                   |
 | ----------- | -------------- | --------------------------------------------------------------------------------------------------------- |
-| `create-pr` | `ubuntu-24.04` | Creates/updates a branch, modifies `repos-config.json`, opens/updates a PR, and comments on the source PR |
+| `create-pr` | `ubuntu-latest` | Creates/updates a branch, modifies `repos-config.json`, opens/updates a PR, and comments on the source PR |
 
 ### Job Steps (in order)
 
@@ -538,7 +538,7 @@ check fails, blocking the merge.
 
 | Job        | Runner         | Purpose                                                                    |
 | ---------- | -------------- | -------------------------------------------------------------------------- |
-| `validate` | `ubuntu-24.04` | Reads `repos-config.json`, iterates over repos, validates each `ref` field |
+| `validate` | `ubuntu-latest` | Reads `repos-config.json`, iterates over repos, validates each `ref` field |
 
 ### Required Secrets / Permissions
 

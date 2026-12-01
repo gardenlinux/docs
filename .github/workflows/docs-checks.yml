@@ -37,7 +37,7 @@ jobs:
   aggregate:
     # Public fork checks need no private credentials; enterprise checks are trusted-only.
     if: github.event_name != 'pull_request_target' && (!inputs.enterprise-host || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     env:
@@ -100,7 +100,7 @@ jobs:
 
   linkcheck:
     needs: aggregate
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -136,7 +136,7 @@ jobs:
 
   spelling:
     needs: aggregate
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     env:
       POETRY_VIRTUALENVS_CREATE: "false"
     steps:
@@ -172,7 +172,7 @@ jobs:
 
   woke:
     needs: aggregate
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -204,7 +204,7 @@ jobs:
 
   documentation-quality:
     needs: aggregate
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     env:
       POETRY_VIRTUALENVS_CREATE: "false"
     steps:
