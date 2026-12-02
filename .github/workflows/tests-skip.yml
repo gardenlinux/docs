@@ -6,7 +6,8 @@ on:
     paths-ignore:
       - 'src/**'
       - 'tests/**'
-      - 'requirements.txt'
+      - 'pyproject.toml'
+      - 'poetry.lock'
       - 'Makefile'
       - '.github/workflows/tests.yml'
       - '.github/workflows/tests-skip.yml'
@@ -15,7 +16,8 @@ on:
     paths-ignore:
       - 'src/**'
       - 'tests/**'
-      - 'requirements.txt'
+      - 'pyproject.toml'
+      - 'poetry.lock'
       - 'Makefile'
       - '.github/workflows/tests.yml'
       - '.github/workflows/tests-skip.yml'
@@ -29,5 +31,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          echo "No changes under src/, tests/, requirements.txt, or Makefile."
+          echo "No changes under src/, tests/, pyproject.toml, poetry.lock, or Makefile."
           echo "Skipping test run; reporting success so a required check is satisfied."

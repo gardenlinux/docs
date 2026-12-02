@@ -6,7 +6,8 @@ on:
     paths:
       - 'src/**'
       - 'tests/**'
-      - 'requirements.txt'
+      - 'pyproject.toml'
+      - 'poetry.lock'
       - 'Makefile'
       - '.github/workflows/tests.yml'
       - '.github/workflows/tests-skip.yml'
@@ -15,7 +16,8 @@ on:
     paths:
       - 'src/**'
       - 'tests/**'
-      - 'requirements.txt'
+      - 'pyproject.toml'
+      - 'poetry.lock'
       - 'Makefile'
       - '.github/workflows/tests.yml'
       - '.github/workflows/tests-skip.yml'
