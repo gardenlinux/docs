@@ -1,2 +1,7 @@
 ignoredBuiltDependencies:
   - esbuild
+overrides:
+  axios: ^1.14.0
+  mermaid: ^12.4.1
+  glob: ^15.0.0
+  minimatch: ^11.0.10
