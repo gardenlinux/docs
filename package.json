@@ -16,6 +16,7 @@
     "gray-matter": "^4.0.3",
     "js-yaml": "^5.5.0",
     "lodash-es": "^4.18.1",
+    "mermaid": "^12.4.1",
     "vitepress": "^1.6.4",
     "vitepress-mermaid-renderer": "^1.2.3",
     "vitepress-sidebar": "^1.41.0",
