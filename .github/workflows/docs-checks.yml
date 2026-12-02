@@ -123,7 +123,7 @@ jobs:
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # unreleased
         with:
           lycheeVersion: v0.24.2
-          args: --cache --max-cache-age 1d docs/**/*.md --config lychee.toml --root-dir "$(pwd)/docs/" --max-retries 10 --retry-wait-time 10
+          args: --cache --max-cache-age 1d "docs/**/*.md" --config lychee.toml --root-dir "$(pwd)/docs/" --index-files "index.md,." --max-retries 10 --retry-wait-time 10
 
       - name: Save lychee cache
         if: always()
