@@ -3,25 +3,12 @@ name: Tests
 on:
   push:
     branches: [main]
-    paths:
-      - 'src/**'
-      - 'tests/**'
-      - 'requirements.txt'
-      - 'Makefile'
-      - '.github/workflows/tests.yml'
-      - '.github/workflows/tests-skip.yml'
   pull_request:
     branches: [main]
-    paths:
-      - 'src/**'
-      - 'tests/**'
-      - 'requirements.txt'
-      - 'Makefile'
-      - '.github/workflows/tests.yml'
-      - '.github/workflows/tests-skip.yml'
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   pytest:
@@ -31,15 +18,63 @@ jobs:
       POETRY_VIRTUALENVS_CREATE: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Detect test-relevant changes
+        id: changes
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            let files;
+            if (context.eventName === 'pull_request') {
+              files = (await github.paginate(github.rest.pulls.listFiles, {
+                ...context.repo, pull_number: context.payload.pull_request.number,
+                per_page: 100
+              })).flatMap(file => [file.filename, file.previous_filename || '']);
+            } else {
+              const before = context.payload.before;
+              const exists = before && !/^0+$/.test(before)
+                ? await exec.getExecOutput('git', ['cat-file', '-e', `${before}^{commit}`],
+                    {silent: true, ignoreReturnCode: true}) : null;
+              if (!exists || exists.exitCode !== 0) {
+                core.setOutput('tests', 'true');
+                return;
+              }
+              const diff = await exec.getExecOutput('git',
+                ['diff', '--name-only', '--no-renames', '-z', before, context.sha],
+                {silent: true});
+              files = diff.stdout.split('\0');
+            }
+            const relevant = /^(src\/|tests\/|\.github\/|pyproject\.toml$|poetry\.lock$|Makefile$)/;
+            core.setOutput('tests', String(files.some(file => relevant.test(file))));
 
       - name: Set up Python
+        if: steps.changes.outputs.tests == 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # pin@v7.1.0
         with:
           python-version: "3.13"
 
       - name: Install Python dependencies
+        if: steps.changes.outputs.tests == 'true'
         run: |
           make install-python
 
       - name: Run tests
+        if: steps.changes.outputs.tests == 'true'
         run: make test
+
+      - name: Set up Node.js for workflow regression tests
+        if: steps.changes.outputs.tests == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - name: Run workflow tests
+        if: steps.changes.outputs.tests == 'true'
+        run: make test-workflows
+
+      - name: Report documentation-only success
+        if: steps.changes.outputs.tests == 'false'
+        run: echo "No test-relevant changes; skipping tests in the single required check."

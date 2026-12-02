@@ -6,6 +6,8 @@ import pytest
 
 from aggregation.auto_glossary import AutoGlossary
 
+pytestmark = pytest.mark.usefixtures("download_nltk_data")
+
 
 class TestGenerateAnchor:
     """Tests for VitePress-compatible anchor generation."""

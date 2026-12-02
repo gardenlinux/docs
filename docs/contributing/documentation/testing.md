@@ -32,8 +32,9 @@ tests/
 │   ├── test_models.py
 │   ├── test_structure.py
 │   └── test_transformer.py
-└── integration/          # Integration tests (filesystem)
-    └── test_aggregation.py
+├── integration/          # Integration tests (filesystem)
+│   └── test_aggregation.py
+└── workflows/            # Offline tests of workflow scripts
 ```
 
 ## Running Tests
@@ -55,6 +56,23 @@ make test-unit
 ```bash
 make test-integration
 ```
+
+### Workflow Tests Only
+
+```bash
+make test-workflows
+```
+
+These pytest tests require Bash, Git, and Node.js. They execute scripts extracted
+from workflow YAML with temporary files and mocked GitHub responses. The tests do
+not contact GitHub or download NLTK corpora. Python dependencies must be installed;
+the Make target uses the same installation target as the other test targets.
+
+The mocks do not validate GitHub API schemas, permissions, job scheduling, or
+deployment compatibility. Actual workflow runs are still needed to check those.
+
+CI runs `make test` and `make test-workflows` as separate steps. The `make test`
+target continues to run only the unit and integration suites.
 
 ### Direct pytest
 

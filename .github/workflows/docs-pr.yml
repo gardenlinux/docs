@@ -3,6 +3,10 @@ name: Create/Update Docs PR
 permissions:
   contents: read
 
+concurrency:
+  group: docs-pr-${{ github.event.client_payload.repo || inputs.repo }}-${{ github.event.client_payload.pr_number || inputs.pr_number }}
+  cancel-in-progress: false
+
 on:
   repository_dispatch:
     types: [docs-pr]
@@ -36,13 +40,46 @@ jobs:
   create-pr:
     runs-on: ubuntu-latest
     steps:
+      - name: Validate and extract payload
+        id: payload
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const payload = context.eventName === 'workflow_dispatch'
+              ? context.payload.inputs : context.payload.client_payload;
+            if (!payload || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(payload.repo || '')) {
+              throw new Error('Invalid repository name');
+            }
+            if (!/^[1-9]\d*$/.test(String(payload.pr_number)) ||
+                !Number.isSafeInteger(Number(payload.pr_number))) {
+              throw new Error('Invalid source PR number');
+            }
+            if (!/^[a-fA-F0-9]{40}$/.test(payload.commit_sha || '')) {
+              throw new Error('Expected a full commit SHA');
+            }
+            if (!['pr_success', 'merged'].includes(payload.event)) {
+              throw new Error('Invalid docs event');
+            }
+            if (typeof payload.ref !== 'string' || !payload.ref || payload.ref === 'HEAD') {
+              throw new Error('Expected a source branch or tag');
+            }
+            const refCheck = await exec.getExecOutput(
+              'git', ['check-ref-format', '--branch', payload.ref],
+              {silent: true, ignoreReturnCode: true}
+            );
+            if (refCheck.exitCode !== 0) throw new Error('Invalid source ref');
+            for (const key of ['repo', 'pr_number', 'commit_sha', 'ref', 'event']) {
+              core.setOutput(key, String(payload[key]));
+            }
+            core.setOutput('payload', JSON.stringify(payload));
+
       - name: Generate GitHub App token
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ secrets.DOCS_BOT_APP_ID }}
           private-key: ${{ secrets.DOCS_BOT_PRIVATE_KEY }}
-          repositories: docs,${{ github.event.client_payload.repo || inputs.repo }}
+          repositories: docs,${{ steps.payload.outputs.repo }}
 
       - name: Checkout docs
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,42 +88,53 @@ jobs:
           fetch-depth: 0
 
       - name: Configure git
+        env:
+          BOT_APP_ID: ${{ secrets.DOCS_BOT_APP_ID }}
         run: |
           git config user.name "gardenlinux-docs-bot[bot]"
-          git config user.email "${{ secrets.DOCS_BOT_APP_ID }}+gardenlinux-docs-bot[bot]@users.noreply.github.com"
+          git config user.email "$BOT_APP_ID+gardenlinux-docs-bot[bot]@users.noreply.github.com"
 
-      - name: Extract payload
-        id: payload
+      - name: Verify source PR revision
+        id: source
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          DOCS_PAYLOAD: ${{ steps.payload.outputs.payload }}
         with:
+          github-token: ${{ steps.app-token.outputs.token }}
           script: |
-            let payload;
-            if (context.eventName === 'workflow_dispatch') {
-              payload = context.payload.inputs;
-            } else {
-              payload = context.payload.client_payload;
-            }
-            core.setOutput('repo', payload.repo);
-            core.setOutput('pr_number', payload.pr_number);
-            core.setOutput('commit_sha', payload.commit_sha);
-            core.setOutput('ref', payload.ref);
-            core.setOutput('event', payload.event);
+            const payload = JSON.parse(process.env.DOCS_PAYLOAD);
+            const {data: source} = await github.rest.pulls.get({
+              owner: context.repo.owner, repo: payload.repo,
+              pull_number: Number(payload.pr_number)
+            });
+            const expectedEvent = source.merged ? 'merged' : 'pr_success';
+            const expectedSha = source.merged ? source.merge_commit_sha : source.head.sha;
+            const expectedRef = source.merged ? source.base.ref : source.head.ref;
+            const current = (source.state !== 'closed' || source.merged) &&
+              payload.event === expectedEvent && payload.ref === expectedRef &&
+              payload.commit_sha.toLowerCase() === expectedSha.toLowerCase();
+            core.setOutput('current', String(current));
+            if (!current) core.info('Ignoring a stale or abandoned source PR notification.');
 
       - name: Create or update branch
+        if: steps.source.outputs.current == 'true'
+        env:
+          DOCS_REPO: ${{ steps.payload.outputs.repo }}
+          SOURCE_PR: ${{ steps.payload.outputs.pr_number }}
         run: |
-          BRANCH="auto/${{ steps.payload.outputs.repo }}/${{ steps.payload.outputs.pr_number }}"
+          BRANCH="auto/$DOCS_REPO/$SOURCE_PR"
           git fetch origin main
           git checkout -B "$BRANCH" origin/main
 
       - name: Update repos-config.json
+        if: steps.source.outputs.current == 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          DOCS_PAYLOAD: ${{ steps.payload.outputs.payload }}
         with:
           script: |
             const fs = require('fs');
-            const repoName = '${{ steps.payload.outputs.repo }}';
-            const commitSha = '${{ steps.payload.outputs.commit_sha }}';
-            const ref = '${{ steps.payload.outputs.ref }}';
-            const event = '${{ steps.payload.outputs.event }}';
+            const {repo: repoName, commit_sha: commitSha, ref} = JSON.parse(process.env.DOCS_PAYLOAD);
 
             const config = JSON.parse(fs.readFileSync('repos-config.json', 'utf8'));
 
@@ -110,22 +158,34 @@ jobs:
             core.info(`Updated ${repoName}: ref=${ref}, commit=${commitSha}`);
 
       - name: Commit and push
+        if: steps.source.outputs.current == 'true'
+        id: commit
+        env:
+          DOCS_REPO: ${{ steps.payload.outputs.repo }}
+          SOURCE_PR: ${{ steps.payload.outputs.pr_number }}
+          COMMIT_SHA: ${{ steps.payload.outputs.commit_sha }}
         run: |
           git add repos-config.json
-          git commit -m "docs(${{ steps.payload.outputs.repo }}): update commit lock to ${{ steps.payload.outputs.commit_sha }}"
-          git push -f origin "auto/${{ steps.payload.outputs.repo }}/${{ steps.payload.outputs.pr_number }}"
+          if git diff --cached --quiet; then
+            echo "Commit lock is already current; no branch or PR update needed."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git commit -m "docs($DOCS_REPO): update commit lock to $COMMIT_SHA"
+          git push -f origin "auto/$DOCS_REPO/$SOURCE_PR"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
 
       - name: Create or update PR
+        if: steps.commit.outputs.changed == 'true'
         id: docs_pr
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          DOCS_PAYLOAD: ${{ steps.payload.outputs.payload }}
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
-            const branch = `auto/${{ steps.payload.outputs.repo }}/${{ steps.payload.outputs.pr_number }}`;
-            const prNumber = '${{ steps.payload.outputs.pr_number }}';
-            const repo = '${{ steps.payload.outputs.repo }}';
-            const event = '${{ steps.payload.outputs.event }}';
-            const commitSha = '${{ steps.payload.outputs.commit_sha }}';
+            const {repo, pr_number: prNumber, event, commit_sha: commitSha} = JSON.parse(process.env.DOCS_PAYLOAD);
+            const branch = `auto/${repo}/${prNumber}`;
 
             // Check if PR already exists
             const { data: existingPRs } = await github.rest.pulls.list({
@@ -162,9 +222,23 @@ jobs:
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 pull_number: existingPR.number,
-                draft: isDraft,
                 body: updateBody
               });
+
+              if (existingPR.draft !== isDraft) {
+                const mutation = isDraft
+                  ? `mutation($pullRequestId: ID!) {
+                      convertPullRequestToDraft(input: {pullRequestId: $pullRequestId}) {
+                        pullRequest { id }
+                      }
+                    }`
+                  : `mutation($pullRequestId: ID!) {
+                      markPullRequestReadyForReview(input: {pullRequestId: $pullRequestId}) {
+                        pullRequest { id }
+                      }
+                    }`;
+                await github.graphql(mutation, {pullRequestId: existingPR.node_id});
+              }
 
               prUrl = existingPR.html_url;
               docsPrNumber = existingPR.number;
@@ -202,15 +276,20 @@ jobs:
             core.setOutput('docs_pr_number', docsPrNumber);
 
       - name: Comment on source PR
-        if: steps.payload.outputs.pr_number != ''
+        if: steps.docs_pr.outputs.pr_url != ''
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          DOCS_PAYLOAD: ${{ steps.payload.outputs.payload }}
+          DOCS_PR_URL: ${{ steps.docs_pr.outputs.pr_url }}
+          DOCS_PR_NUMBER: ${{ steps.docs_pr.outputs.docs_pr_number }}
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
-            const prNumber = parseInt('${{ steps.payload.outputs.pr_number }}');
-            const repo = '${{ steps.payload.outputs.repo }}';
-            const prUrl = '${{ steps.docs_pr.outputs.pr_url }}';
-            const docsPrNumber = '${{ steps.docs_pr.outputs.docs_pr_number }}';
+            const payload = JSON.parse(process.env.DOCS_PAYLOAD);
+            const prNumber = Number(payload.pr_number);
+            const repo = payload.repo;
+            const prUrl = process.env.DOCS_PR_URL;
+            const docsPrNumber = process.env.DOCS_PR_NUMBER;
 
             const commentBody = `📚 **Documentation Preview PR:** ${prUrl}
             😎 **Deploy Preview:** https://deploy-preview-${docsPrNumber}--gardenlinux-docs.netlify.app

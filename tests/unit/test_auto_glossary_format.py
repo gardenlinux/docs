@@ -6,6 +6,8 @@ import pytest
 
 from aggregation.auto_glossary import GLOSSARY_ENTRY_FORMAT, AutoGlossary
 
+pytestmark = pytest.mark.usefixtures("download_nltk_data")
+
 
 class TestGlossaryEntryFormat:
     """Tests for glossary entry format configuration."""

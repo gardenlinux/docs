@@ -4,6 +4,8 @@ import pytest
 
 from aggregation.auto_glossary import AutoGlossary
 
+pytestmark = pytest.mark.usefixtures("download_nltk_data")
+
 
 class TestAliasExtraction:
     """Tests for automatic alias extraction from glossary terms."""

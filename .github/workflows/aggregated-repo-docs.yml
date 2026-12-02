@@ -48,10 +48,10 @@ jobs:
       # push events it uses git and needs the source repository checked out.
       - name: Checkout source repository
         if: github.event_name != 'pull_request'
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Checkout docs registry
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: gardenlinux/docs
           path: .docs
@@ -113,14 +113,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Evaluate docs checks result
+        env:
+          DETECT_RESULT: ${{ needs.detect-changes.result }}
+          DOCS_CHANGED: ${{ needs.detect-changes.outputs.docs }}
+          DOCS_RESULT: ${{ needs.docs-checks.result }}
         run: |
-          DOCS_CHANGED="${{ needs.detect-changes.outputs.docs }}"
-          DOCS_RESULT="${{ needs.docs-checks.result }}"
-          if [[ "$DOCS_CHANGED" != "true" ]]; then
+          if [[ "$DETECT_RESULT" != "success" ]]; then
+            echo "Change detection result: $DETECT_RESULT"
+            exit 1
+          fi
+          if [[ "$DOCS_CHANGED" == "false" ]]; then
             echo "Docs paths not changed; skipping docs checks — gate passes."
             exit 0
           fi
-          if [[ "$DOCS_RESULT" == "success" ]]; then
+          if [[ "$DOCS_CHANGED" == "true" && "$DOCS_RESULT" == "success" ]]; then
             echo "Docs checks passed."
             exit 0
           fi
@@ -170,6 +176,8 @@ jobs:
       - name: Send repository dispatch to docs
         if: steps.creds.outputs.available == 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          DOCS_REPO: ${{ inputs.repo }}
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
@@ -187,7 +195,7 @@ jobs:
               repo: 'docs',
               event_type: 'docs-pr',
               client_payload: {
-                repo: '${{ inputs.repo }}',
+                repo: process.env.DOCS_REPO,
                 pr_number: `${context.payload.pull_request.number}`,
                 commit_sha: isMergedPR
                   ? context.payload.pull_request.merge_commit_sha

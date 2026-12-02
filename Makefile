@@ -1,4 +1,4 @@
-.PHONY: help run build preview publish transform aggregate aggregate-repo aggregate-update-repo aggregate-repo-single aggregate-update-repo-single test-aggregate-local clean clean-projects clean-aggregated-git test test-unit test-integration check spelling linkcheck woke glossary glossary-check docs-check docs-check-strict format check-system-deps check-python-deps check-npm-deps
+.PHONY: help run build preview publish transform aggregate aggregate-repo aggregate-update-repo aggregate-repo-single aggregate-update-repo-single test-aggregate-local clean clean-projects clean-aggregated-git test test-unit test-integration test-workflows check-workflow-deps check spelling linkcheck woke glossary glossary-check docs-check docs-check-strict format check-system-deps check-python-deps check-npm-deps
 
 help:
 	@echo "Garden Linux Documentation Hub - Available targets:"
@@ -14,6 +14,7 @@ help:
 	@echo "    test                   - Run full test suite (unit + integration)"
 	@echo "    test-unit              - Run unit tests only"
 	@echo "    test-integration       - Run integration tests only"
+	@echo "    test-workflows         - Run offline workflow regression tests"
 	@echo ""
 	@echo "  Quality Checks:"
 	@echo "    check                  - Run all quality checks (spelling, links, inclusive language)"
@@ -145,6 +146,15 @@ test-unit: install-python
 test-integration: install-python
 	@echo "Running integration tests..."
 	python3 -m pytest tests/integration/ -v
+
+check-workflow-deps: check-python-deps
+	@for tool in bash git node; do \
+		command -v "$$tool" >/dev/null 2>&1 || { echo "$$tool is required for workflow tests"; exit 1; }; \
+	done
+
+test-workflows: check-workflow-deps install-python
+	@echo "Running workflow regression tests..."
+	python3 -m pytest tests/workflows/ -v
 
 # Quality Checks
 check: spelling linkcheck woke
