@@ -2,8 +2,6 @@ name: Documentation Quality Checks
 
 permissions:
   contents: read
-  actions: read
-  packages: read
 
 on:
   workflow_call:
