@@ -185,9 +185,23 @@ jobs:
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 pull_number: existingPR.number,
-                draft: isDraft,
                 body: updateBody
               });
+
+              if (existingPR.draft !== isDraft) {
+                const mutation = isDraft
+                  ? `mutation($pullRequestId: ID!) {
+                      convertPullRequestToDraft(input: {pullRequestId: $pullRequestId}) {
+                        pullRequest { id }
+                      }
+                    }`
+                  : `mutation($pullRequestId: ID!) {
+                      markPullRequestReadyForReview(input: {pullRequestId: $pullRequestId}) {
+                        pullRequest { id }
+                      }
+                    }`;
+                await github.graphql(mutation, {pullRequestId: existingPR.node_id});
+              }
 
               prUrl = existingPR.html_url;
               docsPrNumber = existingPR.number;
