@@ -3,6 +3,10 @@ name: Create/Update Docs PR
 permissions:
   contents: read
 
+concurrency:
+  group: docs-pr-${{ github.event.client_payload.repo || inputs.repo }}-${{ github.event.client_payload.pr_number || inputs.pr_number }}
+  cancel-in-progress: false
+
 on:
   repository_dispatch:
     types: [docs-pr]
@@ -90,7 +94,30 @@ jobs:
           git config user.name "gardenlinux-docs-bot[bot]"
           git config user.email "$BOT_APP_ID+gardenlinux-docs-bot[bot]@users.noreply.github.com"
 
+      - name: Verify source PR revision
+        id: source
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          DOCS_PAYLOAD: ${{ steps.payload.outputs.payload }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const payload = JSON.parse(process.env.DOCS_PAYLOAD);
+            const {data: source} = await github.rest.pulls.get({
+              owner: context.repo.owner, repo: payload.repo,
+              pull_number: Number(payload.pr_number)
+            });
+            const expectedEvent = source.merged ? 'merged' : 'pr_success';
+            const expectedSha = source.merged ? source.merge_commit_sha : source.head.sha;
+            const expectedRef = source.merged ? source.base.ref : source.head.ref;
+            const current = (source.state !== 'closed' || source.merged) &&
+              payload.event === expectedEvent && payload.ref === expectedRef &&
+              payload.commit_sha.toLowerCase() === expectedSha.toLowerCase();
+            core.setOutput('current', String(current));
+            if (!current) core.info('Ignoring a stale or abandoned source PR notification.');
+
       - name: Create or update branch
+        if: steps.source.outputs.current == 'true'
         env:
           DOCS_REPO: ${{ steps.payload.outputs.repo }}
           SOURCE_PR: ${{ steps.payload.outputs.pr_number }}
@@ -100,6 +127,7 @@ jobs:
           git checkout -B "$BRANCH" origin/main
 
       - name: Update repos-config.json
+        if: steps.source.outputs.current == 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           DOCS_PAYLOAD: ${{ steps.payload.outputs.payload }}
@@ -130,6 +158,7 @@ jobs:
             core.info(`Updated ${repoName}: ref=${ref}, commit=${commitSha}`);
 
       - name: Commit and push
+        if: steps.source.outputs.current == 'true'
         id: commit
         env:
           DOCS_REPO: ${{ steps.payload.outputs.repo }}
