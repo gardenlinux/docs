@@ -115,8 +115,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .lycheecache
-          key: cache-lychee
-          restore-keys: cache-lychee-
+          key: cache-lychee-${{ runner.os }}-v0.24.2-${{ hashFiles('lychee.toml') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: cache-lychee-${{ runner.os }}-v0.24.2-${{ hashFiles('lychee.toml') }}-
 
       # installing lychee to call it via make target is hard
       - name: Run link check
