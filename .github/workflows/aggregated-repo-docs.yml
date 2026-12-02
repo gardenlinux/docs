@@ -113,14 +113,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Evaluate docs checks result
+        env:
+          DETECT_RESULT: ${{ needs.detect-changes.result }}
+          DOCS_CHANGED: ${{ needs.detect-changes.outputs.docs }}
+          DOCS_RESULT: ${{ needs.docs-checks.result }}
         run: |
-          DOCS_CHANGED="${{ needs.detect-changes.outputs.docs }}"
-          DOCS_RESULT="${{ needs.docs-checks.result }}"
-          if [[ "$DOCS_CHANGED" != "true" ]]; then
+          if [[ "$DETECT_RESULT" != "success" ]]; then
+            echo "Change detection result: $DETECT_RESULT"
+            exit 1
+          fi
+          if [[ "$DOCS_CHANGED" == "false" ]]; then
             echo "Docs paths not changed; skipping docs checks — gate passes."
             exit 0
           fi
-          if [[ "$DOCS_RESULT" == "success" ]]; then
+          if [[ "$DOCS_CHANGED" == "true" && "$DOCS_RESULT" == "success" ]]; then
             echo "Docs checks passed."
             exit 0
           fi

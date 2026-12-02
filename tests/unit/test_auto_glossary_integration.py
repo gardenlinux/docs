@@ -6,6 +6,8 @@ import pytest
 
 from aggregation.auto_glossary import AutoGlossary, process_glossary_links
 
+pytestmark = pytest.mark.usefixtures("download_nltk_data")
+
 
 class TestAutoGlossaryIntegration:
     """Integration tests for complete glossary linking workflow."""
