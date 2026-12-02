@@ -130,16 +130,24 @@ jobs:
             core.info(`Updated ${repoName}: ref=${ref}, commit=${commitSha}`);
 
       - name: Commit and push
+        id: commit
         env:
           DOCS_REPO: ${{ steps.payload.outputs.repo }}
           SOURCE_PR: ${{ steps.payload.outputs.pr_number }}
           COMMIT_SHA: ${{ steps.payload.outputs.commit_sha }}
         run: |
           git add repos-config.json
+          if git diff --cached --quiet; then
+            echo "Commit lock is already current; no branch or PR update needed."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           git commit -m "docs($DOCS_REPO): update commit lock to $COMMIT_SHA"
           git push -f origin "auto/$DOCS_REPO/$SOURCE_PR"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
 
       - name: Create or update PR
+        if: steps.commit.outputs.changed == 'true'
         id: docs_pr
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
@@ -239,7 +247,7 @@ jobs:
             core.setOutput('docs_pr_number', docsPrNumber);
 
       - name: Comment on source PR
-        if: steps.payload.outputs.pr_number != ''
+        if: steps.docs_pr.outputs.pr_url != ''
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           DOCS_PAYLOAD: ${{ steps.payload.outputs.payload }}
