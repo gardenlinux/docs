@@ -85,3 +85,12 @@ exclude_path = [
   "docs/.vitepress/dist",
   "docs/.vitepress/cache",
 ]
+
+[hosts."github.com"]
+concurrency = 2
+request_interval = "500ms"
+
+[hosts."api.github.com"]
+concurrency = 2
+request_interval = "500ms"
+
