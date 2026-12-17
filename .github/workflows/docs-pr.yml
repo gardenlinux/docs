@@ -35,6 +35,15 @@ on:
         options:
           - pr_success
           - merged
+          - closed
+      docs_changed:
+        description: 'Whether the source PR currently touches docs paths'
+        required: false
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
 
 jobs:
   create-pr:
@@ -57,8 +66,15 @@ jobs:
             if (!/^[a-fA-F0-9]{40}$/.test(payload.commit_sha || '')) {
               throw new Error('Expected a full commit SHA');
             }
-            if (!['pr_success', 'merged'].includes(payload.event)) {
+            if (!['pr_success', 'merged', 'closed'].includes(String(payload.event || ''))) {
               throw new Error('Invalid docs event');
+            }
+            let docsChanged = payload.docs_changed;
+            if (typeof docsChanged == 'string') {
+              docsChanged = docsChanged.toLowerCase() === 'true';
+            }
+            if (typeof docsChanged !== 'boolean') {
+              throw new Error('Expected docs_changed to be of type: boolean')
             }
             if (typeof payload.ref !== 'string' || !payload.ref || payload.ref === 'HEAD') {
               throw new Error('Expected a source branch or tag');
@@ -71,7 +87,7 @@ jobs:
             for (const key of ['repo', 'pr_number', 'commit_sha', 'ref', 'event']) {
               core.setOutput(key, String(payload[key]));
             }
-            core.setOutput('payload', JSON.stringify(payload));
+            core.setOutput('payload', JSON.stringify({...payload, docs_changed: docsChanged}));
 
       - name: Generate GitHub App token
         id: app-token
@@ -94,7 +110,9 @@ jobs:
           git config user.name "gardenlinux-docs-bot[bot]"
           git config user.email "$BOT_APP_ID+gardenlinux-docs-bot[bot]@users.noreply.github.com"
 
-      - name: Verify source PR revision
+      # Attempts to reconcile changes to the source PR with the docs PR by using the source PR as a source of truth.
+      # Rechecks changed files via glob match, skips inaccessible PRs and attempts to map the state of the source PR to this one.
+      - name: Verify and reconcile source PR revision
         id: source
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
@@ -102,22 +120,170 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const fs = require('fs');
             const payload = JSON.parse(process.env.DOCS_PAYLOAD);
-            const {data: source} = await github.rest.pulls.get({
-              owner: context.repo.owner, repo: payload.repo,
-              pull_number: Number(payload.pr_number)
+            const config = JSON.parse(fs.readFileSync('repos-config.json', 'utf-8'));
+            const entry = config.repos.find(repo => repo.name === payload.repo);
+            if(!entry) {
+              core.setFailed(`Repository '${payload.repo}' not found in repos-config.json`);
+              return;
+            }
+
+            const patterns = entry.docs_paths || [
+              `${entry.docs_path}/**`,
+              ...(entry.root_files || [])
+            ];
+            const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const globToRegExp = pattern => {
+              let source = '';
+              for (let i = 0; i < pattern.length; i++) {
+                const char = pattern[i];
+                if (char === '*') {
+                  if (pattern[i + 1] === '*') {
+                    i++;
+                    if (pattern[i + 1] === '/') {
+                      i++;
+                      source += '(?:.*/)?';
+                    } else {
+                      source += '.*';
+                    }
+                  } else {
+                    source += '[^/]*';
+                  }
+                } else if (char === '?') {
+                  source += '[^/]';
+                } else if (char === '\\') {
+                  i++;
+                  source += escapeRegExp(pattern[i] || '\\');
+                } else {
+                  source += escapeRegExp(char);
+                }
+              }
+              return new RegExp(`^${source}$`);
+            };
+            const regexes = patterns.map(globToRegExp);
+
+            let source;
+            try {
+              ({ data: source } = await github.rest.pulls.get({
+                owner: context.repo.owner,
+                repo: payload.repo,
+                pull_number: Number(payload.pr_number)
+              }));
+            } catch (error) {
+              if (error.status === 404) {
+                core.info('Source PR or repository is no longer accessible; skipping...');
+                core.setOutput('current', 'false');
+                return;
+              }
+              throw error;
+            }
+
+            let event;
+            let commitSha;
+            let ref;
+            if (source.state === 'closed' && !source.merged) {
+              event = 'closed';
+              commitSha = source.head.sha;
+              ref = source.head.ref;
+            } else if (source.merged) {
+              event = 'merged';
+              commitSha = source.merge_commit_sha;
+              ref = source.base.ref;
+            } else {
+              event = 'pr_success';
+              commitSha = source.head.sha;
+              ref = source.head.ref;
+            }
+
+            let docsChanged = Boolean(payload.docs_changed);
+            try {
+              const files = await github.paginate(github.rest.pulls.listFiles, {
+                owner: context.repo.owner,
+                repo: payload.repo,
+                pull_number: Number(payload.pr_number),
+                per_page: 100
+              });
+              docsChanged = files.some(file => [file.filename, file.previous_filename || ''].filter(Boolean).some(path => regexes.some(regex => regex.test(path)))
+              );
+            } catch (error) {
+              core.info('Could not re-check docs paths; using notification value.');
+            }
+
+            core.setOutput('current', 'true');
+            core.setOutput('event', event);
+            core.setOutput('commit_sha', commitSha);
+            core.setOutput('ref', ref);
+            core.setOutput('docs_changed', String(docsChanged));
+            core.info(`Reconciled source PR: event=${event}, commit=${commitSha}, docs${docsChanged}`);
+
+      # When the source PR gets closed without merge, the docs PR must be closed too.
+      - name: Close docs PR
+        if: >-
+          steps.source.outputs.current == 'true' &&
+          (steps.source.outputs.event == 'closed' || steps.source.outputs.docs_changed == 'false')
+        id: docs_pr_closed
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          DOCS_PAYLOAD: ${{ steps.payload.outputs.payload }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const { repo, pr_number: prNumber } = JSON.parse(process.env.DOCS_PAYLOAD)
+            const branch = `auto/${repo}/${prNumber}`;
+            const owner = context.repo.owner;
+
+            const prs = await github.paginate(github.rest.pulls.list, {
+              owner,
+              repo: context.repo.repo,
+              head: `${owner}:${branch}`,
+              state: 'open',
+              per_page: 100,
             });
-            const expectedEvent = source.merged ? 'merged' : 'pr_success';
-            const expectedSha = source.merged ? source.merge_commit_sha : source.head.sha;
-            const expectedRef = source.merged ? source.base.ref : source.head.ref;
-            const current = (source.state !== 'closed' || source.merged) &&
-              payload.event === expectedEvent && payload.ref === expectedRef &&
-              payload.commit_sha.toLowerCase() === expectedSha.toLowerCase();
-            core.setOutput('current', String(current));
-            if (!current) core.info('Ignoring a stale or abandoned source PR notification.');
+
+            for (const pr of prs) {
+              await github.rest.pulls.update({
+                owner,
+                repo: context.repo.repo,
+                pull_number: pr.number,
+                state: 'closed',
+              });
+              core.info(`Closed docs PR #${pr.number}`);
+            }
+
+      - name: Update source comment after close
+        if: steps.docs_pr_closed.outcome == 'success'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0 
+        env:
+          DOCS_PAYLOAD: ${{ steps.payload.outputs.payload }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const { repo, pr_number: prNumber } = JSON.parse(process.env.DOCS_PAYLOAD);
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner: context.repo.owner,
+              repo,
+              issue_number: Number(prNumber),
+              per_page: 100
+            });
+            const botComment = comments.find(comment =>
+              comment.body.includes('**Documentation Preview PR:**') &&
+              comment.user.type === 'Bot'
+            );
+            if (!botComment) return;
+
+            await github.rest.issues.updateComment({
+              owner: context.repo.owner,
+              repo,
+              comment_id: botComment.id,
+              body: '**Documentation Preview PR:** closed\n\nThe source PR was closed or no longer contains docs changes, so the preview PR was closed.'
+            });
 
       - name: Create or update branch
-        if: steps.source.outputs.current == 'true'
+        if: >-
+          steps.source.outputs.current == 'true' &&
+          steps.source.outputs.event != 'closed' &&
+          steps.source.outputs.docs_changed == 'true'
         env:
           DOCS_REPO: ${{ steps.payload.outputs.repo }}
           SOURCE_PR: ${{ steps.payload.outputs.pr_number }}
@@ -127,14 +293,21 @@ jobs:
           git checkout -B "$BRANCH" origin/main
 
       - name: Update repos-config.json
-        if: steps.source.outputs.current == 'true'
+        if: >-
+          steps.source.outputs.current == 'true' &&
+          steps.source.outputs.event != 'closed' &&
+          steps.source.outputs.docs_changed == 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           DOCS_PAYLOAD: ${{ steps.payload.outputs.payload }}
+          DOCS_COMMIT: ${{ steps.source.outputs.commit_sha }}
+          DOCS_REF: ${{ steps.source.outputs.ref }}
         with:
           script: |
             const fs = require('fs');
-            const {repo: repoName, commit_sha: commitSha, ref} = JSON.parse(process.env.DOCS_PAYLOAD);
+            const {repo: repoName} = JSON.parse(process.env.DOCS_PAYLOAD);
+            const commitSha = process.env.DOCS_COMMIT;
+            const ref = process.env.DOCS_REF;
 
             const config = JSON.parse(fs.readFileSync('repos-config.json', 'utf8'));
 
@@ -157,53 +330,97 @@ jobs:
             fs.writeFileSync('repos-config.json', JSON.stringify(config, null, 2) + '\n');
             core.info(`Updated ${repoName}: ref=${ref}, commit=${commitSha}`);
 
+      # Commit and push changes to repos-config.json only when lock differs from latest source PR commit sha.
       - name: Commit and push
-        if: steps.source.outputs.current == 'true'
+        if: >-
+          steps.source.outputs.current == 'true' &&
+          steps.source.outputs.event != 'closed' &&
+          steps.source.outputs.docs_changed == 'true'
         id: commit
         env:
           DOCS_REPO: ${{ steps.payload.outputs.repo }}
           SOURCE_PR: ${{ steps.payload.outputs.pr_number }}
-          COMMIT_SHA: ${{ steps.payload.outputs.commit_sha }}
+          COMMIT_SHA: ${{ steps.source.outputs.commit_sha }}
         run: |
+          BRANCH="auto/$DOCS_REPO/$SOURCE_PR"
           git add repos-config.json
           if git diff --cached --quiet; then
-            echo "Commit lock is already current; no branch or PR update needed."
             echo "changed=false" >> "$GITHUB_OUTPUT"
-            exit 0
+          else
+            git commit -m "docs($DOCS_REPO): update commit lock to $COMMIT_SHA"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
-          git commit -m "docs($DOCS_REPO): update commit lock to $COMMIT_SHA"
-          git push -f origin "auto/$DOCS_REPO/$SOURCE_PR"
-          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+            echo "remote_branch=true" >> "$GITHUB_OUTPUT"
+            git fetch origin "$BRANCH"
+            if [ "$(git rev-parse HEAD)" != "$(git rev-parse FETCH_HEAD)" ]; then
+              git push -f origin "$BRANCH"
+              echo "pushed=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "pushed=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "remote_branch=false" >> "$GITHUB_OUTPUT"
+            if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+              git push -f origin "$BRANCH"
+              echo "pushed=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "No docs lock change to publish."
+              echo "pushed=false" >> "$GITHUB_OUTPUT"
+            fi
+          fi
 
       - name: Create or update PR
-        if: steps.commit.outputs.changed == 'true'
+        if: >-
+          steps.source.outputs.current == 'true' &&
+          steps.source.outputs.event != 'closed' &&
+          steps.source.outputs.docs_changed == 'true' &&
+          (steps.commit.outputs.pushed == 'true' || steps.commit.outputs.remote_branch == 'true')
         id: docs_pr
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           DOCS_PAYLOAD: ${{ steps.payload.outputs.payload }}
+          DOCS_EVENT: ${{ steps.source.outputs.event }}
+          DOCS_COMMIT: ${{ steps.source.outputs.commit_sha }}
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
-            const {repo, pr_number: prNumber, event, commit_sha: commitSha} = JSON.parse(process.env.DOCS_PAYLOAD);
+            const {repo, pr_number: prNumber} = JSON.parse(process.env.DOCS_PAYLOAD);
+            const event = process.env.DOCS_EVENT;
+            const commitSha = process.env.DOCS_COMMIT;
             const branch = `auto/${repo}/${prNumber}`;
 
-            // Check if PR already exists
-            const { data: existingPRs } = await github.rest.pulls.list({
+            const existingPRs = await github.paginate(github.rest.pulls.list, {
               owner: context.repo.owner,
               repo: context.repo.repo,
               head: `${context.repo.owner}:${branch}`,
-              state: 'open'
+              state: 'all',
+              per_page: 100
             });
+
+            const existingPR = existingPRs.find(pr => pr.state === 'open')
+              || existingPRs.find(pr => pr.state === 'closed' && !pr.merged_at);
 
             let prUrl;
             let docsPrNumber;
 
-            if (existingPRs.length > 0) {
-              const existingPR = existingPRs[0];
+            if (existingPR) {
               core.info(`PR #${existingPR.number} already exists, updating...`);
 
+              if (existingPR.state === 'closed') {
+                await github.rest.pulls.update({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  pull_number: existingPR.number,
+                  state: 'open'
+                });
+              }
+
               const isDraft = event !== 'merged';
-              const statusText = isDraft ? 'Draft (waiting for source PR to merge)' : 'Ready for review';
+              const statusText = isDraft
+                ? 'Draft (waiting for source PR to merge)'
+                : 'Ready for review (source PR merged)';
 
               // Update PR with latest status, draft setting, and body
               const updateBody = [
@@ -276,7 +493,11 @@ jobs:
             core.setOutput('docs_pr_number', docsPrNumber);
 
       - name: Comment on source PR
-        if: steps.docs_pr.outputs.pr_url != ''
+        if: >-
+          steps.source.outputs.current == 'true' &&
+          steps.source.outputs.event != 'closed' &&
+          steps.source.outputs.docs_changed == 'true' &&
+          steps.docs_pr.outputs.pr_url != ''
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           DOCS_PAYLOAD: ${{ steps.payload.outputs.payload }}
