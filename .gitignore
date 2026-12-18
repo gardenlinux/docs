@@ -5,6 +5,7 @@ node_modules/
 **/__pycache__/
 shell.nix
 .envrc
+.lycheecache
 
 # added by aggregation
 docs/**/.media

@@ -73,7 +73,7 @@ timeout = 30
 max_concurrency = 16
 
 # Maximum number of retries per request
-max_retries = 3
+max_retries = 1
 
 # Exclude private/local IPs
 exclude_private = true
@@ -85,3 +85,12 @@ exclude_path = [
   "docs/.vitepress/dist",
   "docs/.vitepress/cache",
 ]
+
+[hosts."github.com"]
+concurrency = 2
+request_interval = "500ms"
+
+[hosts."api.github.com"]
+concurrency = 2
+request_interval = "500ms"
+
